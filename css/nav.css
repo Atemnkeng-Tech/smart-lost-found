@@ -1,0 +1,13 @@
+.brand { font-size:clamp(1.15rem,4.5vw,1.7rem); }
+#drawer { display:flex; gap:6px; }
+#drawer a { color:#fff; text-decoration:none; font-weight:600; padding:9px 12px; border-radius:10px; }
+#drawer a:hover, #drawer a.on { background:#ffffff22; }
+@media (max-width:760px) {
+  header { flex-wrap:nowrap; }
+  #menu { display:block; }
+  .brand { margin-right:auto; }
+  #drawer { position:fixed; top:0; bottom:0; left:0; z-index:8; width:min(280px,80vw); flex-direction:column; padding:24px 14px; background:var(--navy); overflow-y:auto; transform:translateX(-100%); visibility:hidden; transition:transform .3s, visibility .3s; }
+  #shade { position:fixed; inset:0; z-index:7; background:#0008; opacity:0; visibility:hidden; transition:.3s; }
+  #drawer.open { transform:none; visibility:visible; }
+  #drawer.open ~ #nav + div, #shade.open { opacity:1; visibility:visible; }
+}

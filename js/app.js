@@ -136,11 +136,15 @@ const views = {
       run(db.from("reports").select("*").eq("user_id", user.id)),
       run(db.from("claims").select("*, report:reports(item_name)").eq("user_id", user.id))
     ]);
-    app.innerHTML = `<h2>Welcome, ${esc(profile.full_name)}</h2>
+        app.innerHTML = `<h2>Welcome, ${esc(profile.full_name)}</h2>
+      <button onclick="enablePush()">🔔 Enable phone alerts</button>
       <h3>🔔 Possible matches (${notes.filter(n => !n.is_read).length} unread)</h3>
       <div class="grid">${list(notes, n => card(n.item, `<p><b>${n.score}% match</b> ${n.is_read ? "(read)" : "🆕"}</p>
         ${claimButton(n.item)}${n.is_read ? "" : `<button onclick="markRead(${n.id})">Mark as read</button>`}`), "No matches yet.")}</div>
-      <h3>📋 My claims</h3>${list(claims, c => `<div class="card">${esc(c.report.item_name)} <span class="tag">${c.status}</span></div>`, "No claims yet.")}
+            <h3>📋 My claims</h3>${list(claims, c => `<div class="card">${esc(c.report?.item_name)} <span class="tag">${c.status}</span>
+        ${c.status === "approved" ? "<p>✅ Approved. Collect it at the designated office with your ID.</p>" : ""}
+        ${c.status === "rejected" ? "<p>❌ Your claim was not approved.</p>" : ""}
+        ${c.status !== "pending" && !c.seen ? `<button onclick="markSeen(${c.id})">Mark as read</button>` : ""}</div>`, "No claims yet.")}
       <h3>📦 My reports</h3><div class="grid">${list(reports, r => card(r), "No reports yet.")}</div>`;
   },
 
@@ -183,6 +187,8 @@ async function loadUser() {
   user = (await db.auth.getSession()).data.session?.user || null;
   profile = user ? await run(db.from("profiles").select("*").eq("id", user.id).single()) : null;
 }
+  refreshAlerts();   // new line
+  app.innerHTML = `<div class="loader"></div>`;
 
 async function render() {
   let [page, arg] = (location.hash.slice(1) || "home").split("/");
@@ -194,6 +200,8 @@ async function render() {
     : `<a href="#auth">Login</a>`);
   if (user) document.getElementById("out").onclick = async e => {
     e.preventDefault();
+        const worker = await navigator.serviceWorker?.getRegistration();
+    await (await worker?.pushManager?.getSubscription())?.unsubscribe();
     await db.auth.signOut();
     await loadUser();
     location.hash = "home";
@@ -207,3 +215,35 @@ async function render() {
 document.getElementById("menu").onclick = () => nav.classList.toggle("open");
 window.addEventListener("hashchange", render);
 loadUser().finally(render);
+
+let lastCount = 0;
+
+async function refreshAlerts() {
+  if (!user) { lastCount = 0; return; }
+  const count = async query => (await query).count || 0;
+  const head = { count: "exact", head: true };
+  const total =
+    await count(db.from("notifications").select("*", head).eq("user_id", user.id).eq("is_read", false)) +
+    await count(db.from("claims").select("*", head).eq("user_id", user.id).eq("seen", false).neq("status", "pending"));
+  const link = nav.querySelector('a[href="#dashboard"]');
+  if (link) link.textContent = total ? `Dashboard 🔔${total}` : "Dashboard";
+  if (total > lastCount) say(`🔔 You have ${total} new alert(s). Open your Dashboard.`);
+  lastCount = total;
+}
+
+async function markSeen(id) {
+  await run(db.rpc("mark_claim_seen", { cid: id }));
+  render();
+}
+
+setInterval(refreshAlerts, 30000);
+
+async function enablePush() {
+  if (!("PushManager" in window)) return say("Not supported here. On iPhone, add the site to your Home Screen first.");
+  if (await Notification.requestPermission() !== "granted") return say("Notifications were not allowed.");
+  await navigator.serviceWorker.register("sw.js");
+  const worker = await navigator.serviceWorker.ready;
+  const sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: VAPID_PUBLIC_KEY });
+  await run(db.rpc("save_push", { sub: sub.toJSON() }));
+  say("Phone alerts enabled.");
+}

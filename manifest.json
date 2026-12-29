@@ -1,0 +1,2 @@
+{ "name": "Smart Lost and Found", "short_name": "LostFound", "start_url": "/", "display": "standalone",
+  "icons": [{ "src": "images/logo.svg", "sizes": "any", "type": "image/svg+xml" }] }
